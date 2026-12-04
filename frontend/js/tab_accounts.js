@@ -456,6 +456,12 @@ window.AccountsTab = (() => {
     const modals = window.AccountModals;
     if (action === "launch") return runLaunch("selected");
     if (action === "password") return modals.openChangePassword(ids);
+    if (action === "export-password") {
+      if (ids.length !== 1) return toast("Chọn đúng một tài khoản để xuất mật khẩu", "err");
+      try { const encrypted = await api().ExportEncryptedPassword(ids[0]); await navigator.clipboard.writeText(encrypted); toast("Đã sao chép mật khẩu mã hóa AES-GCM", "ok"); }
+      catch (err) { toast(formatErr(err), "err"); }
+      return;
+    }
     if (action === "note") return modals.openChangeNote(ids, refreshAccounts);
     if (action === "proxy") return modals.openChangeProxy(ids, refreshAccounts);
     if (action === "delete") {

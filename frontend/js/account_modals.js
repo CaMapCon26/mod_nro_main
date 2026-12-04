@@ -20,7 +20,9 @@ window.AccountModals = (() => {
       confirmText: "Thêm tài khoản",
       bodyHtml: `
         <div class="cfg-field"><label>Tài khoản *</label><input id="m-user" class="input" /></div>
-        <div class="cfg-field"><label>Mật khẩu *</label><input id="m-pass" type="password" class="input" /></div>
+        <div class="cfg-field"><label>Password Input Mode</label><select id="m-pass-mode" class="input"><option value="plain">Plain Password</option><option value="encrypted">Encrypted Password</option></select></div>
+        <p class="muted">Export/import mật khẩu mã hóa hiện gắn với tài khoản Windows và thiết bị đã tạo khóa.</p>
+        <div class="cfg-field"><label id="m-pass-label">Mật khẩu game *</label><input id="m-pass" type="password" class="input" autocomplete="new-password" /></div>
         <div class="cfg-field"><label>Máy chủ (Server) *</label><input id="m-sv" type="number" min="1" value="1" class="input" /></div>
         <div class="cfg-field"><label>Ghi chú (tùy chọn)</label><input id="m-note" class="input" /></div>
         <div class="cfg-field"><label>Proxy (tùy chọn — http:host:port:user:pass)</label><input id="m-proxy" class="input" /></div>
@@ -29,6 +31,7 @@ window.AccountModals = (() => {
         await api().AddAccount({
           username: box.querySelector("#m-user").value,
           password: box.querySelector("#m-pass").value,
+          passwordMode: box.querySelector("#m-pass-mode").value,
           server: parseInt(box.querySelector("#m-sv").value, 10) || 1,
           note: box.querySelector("#m-note").value,
           proxy: box.querySelector("#m-proxy").value,
@@ -37,6 +40,9 @@ window.AccountModals = (() => {
         toast("Thêm tài khoản thành công", "ok");
       },
     });
+    const box = document.getElementById("modal-body");
+    const mode = box?.querySelector("#m-pass-mode");
+    mode?.addEventListener("change", () => { const enc = mode.value === "encrypted"; box.querySelector("#m-pass-label").textContent = enc ? "Paste Encrypted Password *" : "Mật khẩu game *"; box.querySelector("#m-pass").placeholder = enc ? "Dán chuỗi AES-256-GCM JSON đã export" : ""; });
   }
 
   function openImportBulk(onDone) {
@@ -50,7 +56,7 @@ window.AccountModals = (() => {
       bodyHtml: `
         <textarea id="m-bulk-text" class="input" rows="8" placeholder="taikhoan1|1|matkhau1&#10;taikhoan2|2|matkhau2"></textarea>
         <div class="format-grid">${radios}</div>
-        <label class="inline-check"><input type="checkbox" id="m-bulk-enc" /> Mật khẩu đã được mã hóa sẵn (3DES Base64)</label>
+        <label class="inline-check"><input type="checkbox" id="m-bulk-enc" /> Mật khẩu đã mã hóa AES-256-GCM</label>
       `,
       onConfirm: async (box) => {
         const format = box.querySelector('input[name="imp-fmt"]:checked').value;
@@ -71,7 +77,7 @@ window.AccountModals = (() => {
       confirmText: "Lưu mật khẩu",
       bodyHtml: `
         <div class="cfg-field"><label>Mật khẩu mới</label><input id="m-new-pw" class="input" /></div>
-        <label class="inline-check"><input type="checkbox" id="m-pw-enc" /> Mật khẩu đã được mã hóa sẵn</label>
+        <label class="inline-check"><input type="checkbox" id="m-pw-enc" /> Mật khẩu đã mã hóa AES-256-GCM</label>
       `,
       onConfirm: async (box) => {
         await api().ChangePassword(ids, box.querySelector("#m-new-pw").value, box.querySelector("#m-pw-enc").checked);

@@ -38,15 +38,17 @@ type LaunchReport struct {
 
 // Runner quản lý tiến trình khởi chạy ModX_Game.exe an toàn chống bấm chồng.
 type Runner struct {
-	gameExePath string
-	logger      *chung.Logger
-	busy        atomic.Bool
-	mu          sync.Mutex
-	activePIDs  map[string]uint32
-	isAlive     func(uint32) bool
-	cmdFactory  func(name string, arg ...string) *exec.Cmd
-	cancelMu    sync.Mutex
-	cancelFn    context.CancelFunc
+	gameExePath    string
+	logger         *chung.Logger
+	busy           atomic.Bool
+	mu             sync.Mutex
+	activePIDs     map[string]uint32
+	isAlive        func(uint32) bool
+	cmdFactory     func(name string, arg ...string) *exec.Cmd
+	passwordLoader func(int) ([]byte, error)
+	sendPassword   func(*passwordPipe, []byte) error
+	cancelMu       sync.Mutex
+	cancelFn       context.CancelFunc
 }
 
 // NewRunner tạo bộ khởi chạy gắn với đường dẫn ModX_Game.exe.
@@ -66,6 +68,12 @@ func NewRunner(gameExePath string, logger *chung.Logger) *Runner {
 // IsBusy báo trạng thái đang trong quá trình mở hàng loạt hay không.
 func (r *Runner) IsBusy() bool {
 	return r.busy.Load()
+}
+
+func (r *Runner) SetPasswordLoader(loader func(int) ([]byte, error)) {
+	r.mu.Lock()
+	r.passwordLoader = loader
+	r.mu.Unlock()
 }
 
 // CancelLaunch hủy quá trình mở game hàng loạt đang chạy (nếu có).
@@ -193,6 +201,14 @@ func (r *Runner) LaunchAccounts(accounts []storage.Account, cfg storage.Settings
 
 // LaunchAccountsContext mở lần lượt các tài khoản và hỗ trợ hủy giữa chừng qua context hoặc CancelLaunch.
 func (r *Runner) LaunchAccountsContext(ctx context.Context, accounts []storage.Account, cfg storage.Settings) (LaunchReport, error) {
+	defer func() {
+		for i := range accounts {
+			for j := range accounts[i].PlainPassword {
+				accounts[i].PlainPassword[j] = 0
+			}
+			accounts[i].PlainPassword = nil
+		}
+	}()
 	if len(accounts) == 0 {
 		return LaunchReport{}, errors.New("không có tài khoản nào để đăng nhập")
 	}
@@ -277,7 +293,38 @@ func (r *Runner) launchSingleContext(ctx context.Context, exePath string, acc st
 	prepareClientDataFiles(baseDir, acc, cfg)
 
 	// Truyền đúng 12 tham số CLI chuẩn cho Unity Client (ModX_Game.exe).
-	cliArgs, err := BuildLaunchArgs(acc, cfg)
+	if acc.Password == "vault:v2" && len(acc.PlainPassword) == 0 {
+		r.mu.Lock()
+		loader := r.passwordLoader
+		r.mu.Unlock()
+		if loader == nil {
+			return false, fmt.Errorf("không có bộ giải mã mật khẩu cho tài khoản #%d", acc.ID)
+		}
+		plain, err := loader(acc.ID)
+		if err != nil {
+			return false, err
+		}
+		acc.PlainPassword = plain
+	}
+	defer func() {
+		for i := range acc.PlainPassword {
+			acc.PlainPassword[i] = 0
+		}
+		acc.PlainPassword = nil
+	}()
+	var pipe *passwordPipe
+	var cliArgs []string
+	var err error
+	if len(acc.PlainPassword) != 0 {
+		pipe, err = newPasswordPipe()
+		if err != nil {
+			return false, err
+		}
+		defer pipe.close()
+		cliArgs, err = buildLaunchArgs(acc, cfg, pipe.name)
+	} else {
+		cliArgs, err = BuildLaunchArgs(acc, cfg)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -289,6 +336,27 @@ func (r *Runner) launchSingleContext(ctx context.Context, exePath string, acc st
 	cmd.Dir = baseDir
 	if err := cmd.Start(); err != nil {
 		return false, fmt.Errorf("khởi chạy %s thất bại: %w", filepath.Base(exePath), err)
+	}
+	if pipe != nil {
+		secret := acc.PlainPassword
+		acc.PlainPassword = nil
+		r.mu.Lock()
+		send := r.sendPassword
+		r.mu.Unlock()
+		if send == nil {
+			send = func(p *passwordPipe, secret []byte) error { return p.send(secret) }
+		}
+		if err := send(pipe, secret); err != nil {
+			for i := range secret {
+				secret[i] = 0
+			}
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			return false, err
+		}
+		for i := range secret {
+			secret[i] = 0
+		}
 	}
 	pid := uint32(cmd.Process.Pid)
 	r.setActivePID(key, pid)

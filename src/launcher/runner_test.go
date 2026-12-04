@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"modx/hteam-modpc/src/chung"
-	"modx/hteam-modpc/src/crypto"
 	"modx/hteam-modpc/src/storage"
 )
 
@@ -40,15 +39,11 @@ func TestRunnerSkipsLiveActivePIDAcrossExeNameOrIDChange(t *testing.T) {
 		return alive[pid]
 	}
 
-	encPass, err := crypto.EncryptPassword("pw123")
-	if err != nil {
-		t.Fatalf("EncryptPassword lỗi: %v", err)
-	}
-	acc := storage.Account{ID: 1, Username: "Hero_NRO", Server: 2, Password: encPass}
+	acc := storage.Account{ID: 1, Username: "Hero_NRO", Server: 2, Password: "vault:v2"}
 	r.setActivePID(accountLaunchKey(acc), 4242)
 
 	// Đổi ID và tiền tố tên cửa sổ (ExeName), tài khoản viết thường vẫn phải khớp đúng tiến trình đang chạy.
-	accRenamed := storage.Account{ID: 99, Username: "hero_nro", Server: 2, Password: encPass}
+	accRenamed := storage.Account{ID: 99, Username: "hero_nro", Server: 2, Password: "vault:v2"}
 	cfg := storage.DefaultSettings()
 	cfg.ExeName = "CustomPrefix_"
 
@@ -89,18 +84,16 @@ func TestRunnerCancelLaunchAbortsMidBatch(t *testing.T) {
 		return cmd
 	}
 
-	encPass, err := crypto.EncryptPassword("pw123")
-	if err != nil {
-		t.Fatalf("EncryptPassword lỗi: %v", err)
-	}
+	r.SetPasswordLoader(func(int) ([]byte, error) { return []byte("pw123"), nil })
+	r.sendPassword = func(_ *passwordPipe, secret []byte) error { return nil }
 
 	// Pre-cancelled context trả về Cancelled=true ngay lập tức.
 	preCtx, preCancel := context.WithCancel(context.Background())
 	preCancel()
 	accs := []storage.Account{
-		{ID: 1, Username: "u1", Server: 1, Password: encPass},
-		{ID: 2, Username: "u2", Server: 1, Password: encPass},
-		{ID: 3, Username: "u3", Server: 1, Password: encPass},
+		{ID: 1, Username: "u1", Server: 1, Password: "vault:v2"},
+		{ID: 2, Username: "u2", Server: 1, Password: "vault:v2"},
+		{ID: 3, Username: "u3", Server: 1, Password: "vault:v2"},
 	}
 	cfg := storage.DefaultSettings()
 	repPre, err := r.LaunchAccountsContext(preCtx, accs, cfg)

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -1647,6 +1648,25 @@ public string ParseHexString(string a) {
         bytes[i] = Convert.ToByte(a.Substring(i * 2, 2), 16);
     }
     return Encoding.UTF8.GetString(bytes);
+}
+
+private string ReadLoginPasswordPipe(string pipeName)
+{
+    if (string.IsNullOrEmpty(pipeName) || pipeName.IndexOfAny(new char[] { '\\', '/' }) >= 0)
+        throw new InvalidDataException("Tên kênh đăng nhập không hợp lệ.");
+    using (NamedPipeClientStream pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.In, PipeOptions.None))
+    {
+        pipe.Connect(10000);
+        using (BinaryReader reader = new BinaryReader(pipe, Encoding.UTF8))
+        {
+            int length = reader.ReadInt32();
+            if (length < 0 || length > 4096) throw new InvalidDataException("Độ dài mật khẩu đăng nhập không hợp lệ.");
+            byte[] data = reader.ReadBytes(length);
+            if (data.Length != length) throw new EndOfStreamException("Kênh mật khẩu bị ngắt giữa chừng.");
+            try { return Encoding.UTF8.GetString(data); }
+            finally { Array.Clear(data, 0, data.Length); }
+        }
+    }
 }
 
 // RVA: 0x199680 Offset: 0x198280 VA: 0x10199680
@@ -3297,6 +3317,10 @@ public void LoadEncodedConfig() {
                 nrdId = int.Parse(parts[0]);
                 username = parts[1];
                 password = parts[2];
+                if (password.StartsWith("@pipe:", StringComparison.Ordinal))
+                {
+                    password = ReadLoginPasswordPipe(password.Substring(6));
+                }
                 selectedServer = int.Parse(parts[3]);
                 try
                 {

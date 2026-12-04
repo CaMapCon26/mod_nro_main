@@ -47,19 +47,22 @@ func ParseClientSize(sizeClient string) (int, int, error) {
 // BuildLaunchArgs tạo đúng 12 tham số dòng lệnh cho ModX_Game.exe (Unity Client):
 // [0]width [1]height [2]graphicLevel [3]fps [4]zoomLevel
 // [5]isConnectLocal [6]localIP [7]isConnectServer [8]serverIP
-// [9]HEX(id|user|plainPass|server) [10]HEX(proxy|"null") [11]HEX("MOD X - H TEAM|-1|2099")
+// [9]HEX(id|user|@pipe:randomName|server) so no password is present in process arguments.
 func BuildLaunchArgs(acc storage.Account, cfg storage.Settings) ([]string, error) {
+	return nil, fmt.Errorf("mật khẩu phải được gửi qua named pipe; tham số đăng nhập không được chứa mật khẩu")
+}
+
+func buildLaunchArgs(acc storage.Account, cfg storage.Settings, pipeName string) ([]string, error) {
 	width, height, err := ParseClientSize(cfg.SizeClient)
 	if err != nil {
 		return nil, err
 	}
 
-	plainPass, err := crypto.DecryptPassword(acc.Password)
-	if err != nil {
-		return nil, fmt.Errorf("không giải mã được mật khẩu tài khoản #%d: %w", acc.ID, err)
+	if pipeName == "" {
+		return nil, fmt.Errorf("mật khẩu cần được gửi qua named pipe trước khi dựng tham số đăng nhập")
 	}
-	if strings.Contains(acc.Username, "|") || strings.Contains(plainPass, "|") {
-		return nil, fmt.Errorf("tài khoản #%d hoặc mật khẩu chứa ký tự '|' không hợp lệ cho tham số CLI", acc.ID)
+	if strings.Contains(acc.Username, "|") {
+		return nil, fmt.Errorf("tài khoản #%d chứa ký tự '|' không hợp lệ cho tham số CLI", acc.ID)
 	}
 
 	localFlag := boolToIntStr(cfg.LocalEnabled)
@@ -67,7 +70,7 @@ func BuildLaunchArgs(acc storage.Account, cfg storage.Settings) ([]string, error
 	ngrokFlag := boolToIntStr(cfg.NgrokEnabled)
 	ngrokAddr := fallbackStr(cfg.NgrokAddr, chung.DefaultNgrokAddr)
 
-	userPayload := fmt.Sprintf("%d|%s|%s|%d", acc.ID, acc.Username, plainPass, acc.Server)
+	userPayload := fmt.Sprintf("%d|%s|@pipe:%s|%d", acc.ID, acc.Username, pipeName, acc.Server)
 	proxyValue := resolveProxyValue(acc.Proxy, cfg.ProxyClient)
 
 	return []string{

@@ -14,14 +14,10 @@ import (
 )
 
 func TestBuildLaunchArgsExact12Tokens(t *testing.T) {
-	encPass, err := crypto.EncryptPassword("fake_pw_123")
-	if err != nil {
-		t.Fatalf("EncryptPassword lỗi: %v", err)
-	}
 	acc := storage.Account{
 		ID:       7,
 		Username: "demo_nro",
-		Password: encPass,
+		Password: "vault:v2",
 		Server:   3,
 		Proxy:    "http:10.0.0.1:8080:u:p",
 	}
@@ -36,7 +32,7 @@ func TestBuildLaunchArgsExact12Tokens(t *testing.T) {
 	cfg.NgrokAddr = "0.tcp.ap.ngrok.io:20177"
 	cfg.ProxyClient = "0"
 
-	args, err := BuildClientArgs(acc, cfg)
+	args, err := buildLaunchArgs(acc, cfg, "modx-login-random")
 	if err != nil {
 		t.Fatalf("BuildClientArgs lỗi: %v", err)
 	}
@@ -52,7 +48,7 @@ func TestBuildLaunchArgsExact12Tokens(t *testing.T) {
 	}
 
 	gotUser, _ := crypto.DecodeUTF8Hex(args[9])
-	if gotUser != "7|demo_nro|fake_pw_123|3" {
+	if gotUser != "7|demo_nro|@pipe:modx-login-random|3" {
 		t.Fatalf("user payload sai: %q", gotUser)
 	}
 	gotProxy, _ := crypto.DecodeUTF8Hex(args[10])
@@ -69,13 +65,30 @@ func TestBuildLaunchArgsExact12Tokens(t *testing.T) {
 	}
 }
 
+func TestLaunchPipePayloadDoesNotIncludePassword(t *testing.T) {
+	acc := storage.Account{ID: 3, Username: "user", Server: 2, PlainPassword: []byte("very-secret-password")}
+	args, err := buildLaunchArgs(acc, storage.DefaultSettings(), "modx-login-random")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := crypto.DecodeUTF8Hex(args[9])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(decoded, string(acc.PlainPassword)) || !strings.Contains(decoded, "@pipe:modx-login-random") {
+		t.Fatalf("unsafe launch payload: %q", decoded)
+	}
+	if _, err := BuildLaunchArgs(acc, storage.DefaultSettings()); err == nil {
+		t.Fatal("plain password was allowed through the public CLI builder")
+	}
+}
+
 func TestBuildLaunchArgsNoProxyMode(t *testing.T) {
-	encPass, _ := crypto.EncryptPassword("fake_pw")
-	acc := storage.Account{ID: 1, Username: "u1", Password: encPass, Server: 1, Proxy: "http:1.1.1.1:80:u:p"}
+	acc := storage.Account{ID: 1, Username: "u1", Password: "vault:v2", Server: 1, Proxy: "http:1.1.1.1:80:u:p"}
 	cfg := storage.DefaultSettings()
 	cfg.ProxyClient = "1"
 
-	args, err := BuildLaunchArgs(acc, cfg)
+	args, err := buildLaunchArgs(acc, cfg, "modx-login-random")
 	if err != nil {
 		t.Fatalf("BuildLaunchArgs lỗi: %v", err)
 	}
@@ -86,20 +99,16 @@ func TestBuildLaunchArgsNoProxyMode(t *testing.T) {
 }
 
 func TestBuildLaunchArgsNormalizesProxySchemeAndRejectsPipe(t *testing.T) {
-	encPass, err := crypto.EncryptPassword("OkPass123")
-	if err != nil {
-		t.Fatalf("EncryptPassword lỗi: %v", err)
-	}
 	cfg := storage.DefaultSettings()
 	cfg.ProxyClient = "0"
 	acc := storage.Account{
 		ID:       1,
 		Username: "u1",
-		Password: encPass,
+		Password: "vault:v2",
 		Server:   1,
 		Proxy:    "HTTP:10.1.2.3:8080:UserA:PassB",
 	}
-	args, err := BuildLaunchArgs(acc, cfg)
+	args, err := buildLaunchArgs(acc, cfg, "modx-login-random")
 	if err != nil {
 		t.Fatalf("BuildLaunchArgs lỗi: %v", err)
 	}
@@ -109,7 +118,7 @@ func TestBuildLaunchArgsNormalizesProxySchemeAndRejectsPipe(t *testing.T) {
 	}
 
 	cfg.ProxyClient = "SOCKS5:10.9.9.9:1080:GlobalU:GlobalP"
-	args2, err := BuildLaunchArgs(acc, cfg)
+	args2, err := buildLaunchArgs(acc, cfg, "modx-login-random")
 	if err != nil {
 		t.Fatalf("BuildLaunchArgs proxy chung lỗi: %v", err)
 	}
@@ -120,14 +129,11 @@ func TestBuildLaunchArgsNormalizesProxySchemeAndRejectsPipe(t *testing.T) {
 
 	badUser := acc
 	badUser.Username = "u|1"
-	if _, err := BuildLaunchArgs(badUser, cfg); err == nil {
+	if _, err := buildLaunchArgs(badUser, cfg, "modx-login-random"); err == nil {
 		t.Fatal("BuildLaunchArgs phải từ chối username chứa '|'")
 	}
-	badEnc, _ := crypto.EncryptPassword("p|1")
-	badPassAcc := acc
-	badPassAcc.Password = badEnc
-	if _, err := BuildLaunchArgs(badPassAcc, cfg); err == nil {
-		t.Fatal("BuildLaunchArgs phải từ chối mật khẩu chứa '|'")
+	if _, err := BuildLaunchArgs(acc, cfg); err == nil {
+		t.Fatal("BuildLaunchArgs không được phát mật khẩu qua command line")
 	}
 }
 
