@@ -31,6 +31,29 @@ client_unity/Temp/
 client_unity/Logs/
 client_unity/UserSettings/
 client_unity/Obj/
+client_unity/Build/
+client_unity/Builds/
+client_unity/MemoryCaptures/
+client_unity/Recordings/
+client_unity/.vs/
+client_unity/*.csproj
+client_unity/*.sln
+client_unity/*.suo
+client_unity/*.user
+client_unity/*.userprefs
+client_unity/*.pidb
+client_unity/*.booproj
+client_unity/*.svd
+client_unity/*.pdb
+client_unity/*.mdb
+client_unity/*.opendb
+client_unity/*.VC.db
+
+# Go build outputs
+*.test
+*.out
+*.prof
+coverage.txt
 
 # Sao lưu
 *.bak
