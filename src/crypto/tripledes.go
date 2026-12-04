@@ -1,10 +1,9 @@
 // Package crypto cung cấp các thuật toán mã hóa/giải mã cho CSDL Data\app.data và giao thức Socket TCP.
 // File tripledes.go triển khai 3DES-ECB + PKCS7 với khóa MD5("abcz") chuẩn cho cột Users.password.
-// Hàm chính: EncryptPassword, DecryptPassword.
+// Chỉ dùng để migration dữ liệu cũ. Không dùng cho dữ liệu mới.
 package crypto
 
 import (
-	"bytes"
 	"crypto/des"
 	"crypto/md5"
 	"encoding/base64"
@@ -24,37 +23,29 @@ func deriveTripleDESKey(seed string) []byte {
 	return key
 }
 
-// EncryptPassword mã hóa mật khẩu rõ sang chuỗi Base64 cho cột Users.password của app.data.
-func EncryptPassword(plain string) (string, error) {
-	block, err := des.NewTripleDESCipher(deriveTripleDESKey(defaultKeySeed))
+// DecryptLegacyPassword reads existing 3DES-ECB records during migration.
+func DecryptLegacyPassword(cipherBase64 string) (string, error) {
+	plain, err := DecryptLegacyPasswordBytes(cipherBase64)
 	if err != nil {
-		return "", fmt.Errorf("khởi tạo 3DES thất bại: %w", err)
+		return "", err
 	}
-
-	padded := pkcs7Pad([]byte(plain), block.BlockSize())
-	encrypted := make([]byte, len(padded))
-	bs := block.BlockSize()
-	for offset := 0; offset < len(padded); offset += bs {
-		block.Encrypt(encrypted[offset:offset+bs], padded[offset:offset+bs])
-	}
-	return base64.StdEncoding.EncodeToString(encrypted), nil
+	return string(plain), nil
 }
 
-// DecryptPassword giải mã chuỗi Base64 từ cột Users.password về mật khẩu gốc.
-func DecryptPassword(cipherBase64 string) (string, error) {
+func DecryptLegacyPasswordBytes(cipherBase64 string) ([]byte, error) {
 	raw, err := base64.StdEncoding.DecodeString(cipherBase64)
 	if err != nil {
-		return "", fmt.Errorf("chuỗi Base64 mật khẩu không hợp lệ: %w", err)
+		return nil, fmt.Errorf("chuỗi Base64 mật khẩu không hợp lệ: %w", err)
 	}
 
 	block, err := des.NewTripleDESCipher(deriveTripleDESKey(defaultKeySeed))
 	if err != nil {
-		return "", fmt.Errorf("khởi tạo 3DES thất bại: %w", err)
+		return nil, fmt.Errorf("khởi tạo 3DES thất bại: %w", err)
 	}
 
 	bs := block.BlockSize()
 	if len(raw) == 0 || len(raw)%bs != 0 {
-		return "", errors.New("độ dài dữ liệu mã hóa 3DES không hợp lệ")
+		return nil, errors.New("độ dài dữ liệu mã hóa 3DES không hợp lệ")
 	}
 
 	decrypted := make([]byte, len(raw))
@@ -64,15 +55,9 @@ func DecryptPassword(cipherBase64 string) (string, error) {
 
 	unpadded, err := pkcs7Unpad(decrypted, bs)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(unpadded), nil
-}
-
-func pkcs7Pad(data []byte, blockSize int) []byte {
-	padLen := blockSize - (len(data) % blockSize)
-	padding := bytes.Repeat([]byte{byte(padLen)}, padLen)
-	return append(append([]byte{}, data...), padding...)
+	return append([]byte(nil), unpadded...), nil
 }
 
 func pkcs7Unpad(data []byte, blockSize int) ([]byte, error) {

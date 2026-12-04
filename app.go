@@ -87,8 +87,13 @@ func (a *App) initCoreServices(port int, allowLAN bool) error {
 		return err
 	}
 	a.store = store
-	a.accounts = account.NewService(store)
+	a.accounts, err = account.NewSecureService(store, a.paths.DataDir)
+	if err != nil {
+		_ = store.Close()
+		return fmt.Errorf("khởi tạo bảo mật mật khẩu thất bại: %w", err)
+	}
 	a.runner = launcher.NewRunner(a.paths.GameExePath, a.logger)
+	a.runner.SetPasswordLoader(a.accounts.PasswordBytes)
 	a.history = socket.LoadHistory(a.paths.HistoryFile)
 
 	a.sock = socket.NewServer(a.logger, func(st socket.ServerStatus) {
@@ -177,6 +182,9 @@ func (a *App) shutdownCoreServices() {
 		}
 		if a.store != nil {
 			_ = a.store.Close()
+		}
+		if a.accounts != nil {
+			a.accounts.Close()
 		}
 	})
 }
@@ -328,6 +336,11 @@ func (a *App) ChangePassword(ids []int, newPass string, alreadyEncrypted bool) e
 	}
 	a.logger.Info("account", "Đã đổi mật khẩu cho %d tài khoản", len(ids))
 	return nil
+}
+
+// ExportEncryptedPassword exports the versioned ciphertext for backup or same-device transfer.
+func (a *App) ExportEncryptedPassword(id int) (string, error) {
+	return a.accounts.ExportEncryptedPassword(id)
 }
 
 // ChangeNote đổi ghi chú cho các tài khoản chọn.

@@ -12,12 +12,13 @@ import (
 
 // Account ánh xạ trực tiếp 1 dòng trong bảng Users của Data\app.data.
 type Account struct {
-	ID       int    `json:"id"`
-	Username string `json:"username"`
-	Password string `json:"-"` // Không xuất mật khẩu mã hóa trực tiếp ra JSON giao diện
-	Server   int    `json:"server"`
-	Note     string `json:"note"`
-	Proxy    string `json:"proxy"`
+	ID            int    `json:"id"`
+	Username      string `json:"username"`
+	Password      string `json:"-"` // Không xuất mật khẩu mã hóa trực tiếp ra JSON giao diện
+	PlainPassword []byte `json:"-"` // Chỉ tồn tại tạm thời trong luồng chuẩn bị đăng nhập
+	Server        int    `json:"server"`
+	Note          string `json:"note"`
+	Proxy         string `json:"proxy"`
 }
 
 func scanAccount(scanner interface{ Scan(...any) error }) (Account, error) {
@@ -112,7 +113,7 @@ func (s *Store) GetAccountsByRange(fromID, toID int) ([]Account, error) {
 	return result, rows.Err()
 }
 
-// InsertAccount thêm 1 tài khoản (mật khẩu đã được mã hóa 3DES sẵn) và trả về bản ghi có ID mới.
+// InsertAccount adds an account row; secure account service stores only a vault reference here.
 func (s *Store) InsertAccount(acc Account) (Account, error) {
 	res, err := s.db.Exec(
 		`INSERT INTO Users (username, password, server, note, proxy) VALUES (?, ?, ?, ?, ?)`,
@@ -187,7 +188,7 @@ func (s *Store) DeleteAllAccounts() error {
 	return err
 }
 
-// UpdatePasswordBatch cập nhật mật khẩu (đã mã hóa 3DES) cho các tài khoản chọn.
+// UpdatePasswordBatch updates inline password metadata for legacy database operations only.
 func (s *Store) UpdatePasswordBatch(ids []int, encryptedPassword string) error {
 	return s.execInTx(`UPDATE Users SET password = ? WHERE id = ?`, func(stmt *sql.Stmt) error {
 		for _, id := range ids {
@@ -197,6 +198,29 @@ func (s *Store) UpdatePasswordBatch(ids []int, encryptedPassword string) error {
 		}
 		return nil
 	})
+}
+
+// MarkPasswordsInVault clears inline password columns after the separate vault was durably written.
+func (s *Store) MarkPasswordsInVault(ids []int) error {
+	return s.execInTx(`UPDATE Users SET password = 'vault:v2' WHERE id = ?`, func(stmt *sql.Stmt) error {
+		for _, id := range ids {
+			if _, err := stmt.Exec(id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Backup creates a consistent database snapshot before password migration.
+func (s *Store) Backup(path string) error {
+	if _, err := s.db.Exec(`PRAGMA wal_checkpoint(FULL)`); err != nil {
+		return fmt.Errorf("checkpoint SQLite thất bại: %w", err)
+	}
+	if _, err := s.db.Exec(`VACUUM INTO ?`, path); err != nil {
+		return fmt.Errorf("sao lưu SQLite thất bại: %w", err)
+	}
+	return nil
 }
 
 // UpdateNoteBatch cập nhật ghi chú cho các tài khoản chọn.

@@ -3,11 +3,24 @@ package account
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 
-	"modx/hteam-modpc/src/crypto"
 	"modx/hteam-modpc/src/storage"
 )
+
+func newAccountTestService(t *testing.T, store *storage.Store) *Service {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		t.Skip("DPAPI-backed account tests require Windows")
+	}
+	svc, err := NewSecureService(store, filepath.Dir(store.Path()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	return svc
+}
 
 func TestParseAllStandardFormats(t *testing.T) {
 	cases := []struct {
@@ -79,7 +92,7 @@ func TestImportBulkRejectsBadProxyAndBadCipher(t *testing.T) {
 	}
 	defer store.Close()
 
-	svc := NewService(store)
+	svc := newAccountTestService(t, store)
 	if _, err := svc.ImportBulk(ImportBulkInput{
 		RawText: "u1|1|p1|http:1.1.1.1:badport:u:p",
 		Format:  FormatTkSvMkProxy,
@@ -102,7 +115,7 @@ func TestServiceMaskingAndBatchOperations(t *testing.T) {
 	}
 	defer store.Close()
 
-	svc := NewService(store)
+	svc := newAccountTestService(t, store)
 	count, err := svc.ImportBulk(ImportBulkInput{
 		RawText: "demo_acc_1|1|demo_pass_1\ndemo_acc_2|2|demo_pass_2",
 		Format:  FormatTkSvMk,
@@ -123,7 +136,11 @@ func TestServiceMaskingAndBatchOperations(t *testing.T) {
 		t.Fatalf("che thông tin sai: %+v", masked[0])
 	}
 
-	if err := svc.ChangePassword([]int{1}, "  yAlxXavLgpA=\r\n", true); err != nil {
+	validCipher, err := svc.vault.Encrypt("updated-pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ChangePassword([]int{1}, "  "+validCipher+"\r\n", true); err != nil {
 		t.Fatalf("ChangePassword với cipher có khoảng trắng thừa phải hợp lệ: %v", err)
 	}
 }
@@ -135,7 +152,7 @@ func TestServiceNormalizesProxyAndRejectsPipeInCredentials(t *testing.T) {
 	}
 	defer store.Close()
 
-	svc := NewService(store)
+	svc := newAccountTestService(t, store)
 
 	// Chặn ký tự '|' trong username và password khi thêm 1 TK.
 	if _, err := svc.AddOne(AddOneInput{Username: "bad|user", Password: "ok", Server: 1}); err == nil {
@@ -182,7 +199,7 @@ func TestServiceNormalizesProxyAndRejectsPipeInCredentials(t *testing.T) {
 	if err := svc.ChangePassword([]int{added.ID}, "new|pass", false); err == nil {
 		t.Fatal("ChangePassword phải từ chối mật khẩu mới chứa '|'")
 	}
-	badEnc, err := crypto.EncryptPassword("enc|pipe")
+	badEnc, err := svc.vault.Encrypt("enc|pipe")
 	if err != nil {
 		t.Fatalf("EncryptPassword lỗi: %v", err)
 	}
