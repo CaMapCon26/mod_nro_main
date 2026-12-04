@@ -1,7 +1,7 @@
 # Reference inventory — AutoPro250_v028
 
-**Date:** 2026-12-04  
-**Reference:** `P:\nro\code_game\AutoPro250_v028.zip`  
+**Date:** 2026-12-04
+**Reference:** `P:\nro\code_game\AutoPro250_v028.zip`
 **Access policy:** read-only. No executable was started and no archive entry was modified.
 
 ## Archive facts

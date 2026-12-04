@@ -1,8 +1,8 @@
 # Primary project inventory — ModX ModPC
 
-**Date:** 2026-12-04  
-**Primary source root:** `P:\nro\code_game\mod_nro` (Git root: `go.mod`, `.git`)  
-**Workspace root:** `P:\nro\code_game`  
+**Date:** 2026-12-04
+**Primary source root:** `P:\nro\code_game\mod_nro` (Git root: `go.mod`, `.git`)
+**Workspace root:** `P:\nro\code_game`
 **Rule:** only the primary source root is writable; the reference archive remains read-only.
 
 ## Languages, runtimes, and build systems
